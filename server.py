@@ -11,6 +11,7 @@ import librosa
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
 
@@ -42,7 +43,13 @@ def detect_musical_key(audio_path):
 
 
 app = FastAPI()
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 BASE_DIR = Path(__file__).resolve().parent
 SESSIONS_DIR = BASE_DIR / "sessions"
 INDEX_HTML_PATH = BASE_DIR / "soundkokkok" / "www" / "index.html"
