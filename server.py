@@ -173,6 +173,96 @@ def prepare_stems_with_demucs(source_audio: Path, base_dir: Path) -> None:
     bas_src: Path | None = None
     oth_src: Path | None = None
 
+    if not has_demucs():
+        raise RuntimeError("demucs가 설치되어 있지 않아 음원 분리를 실행할 수 없어요.")
+
+    demucs_work = base_dir / "_demucs_out"
+    demucs_work.mkdir(parents=True, exist_ok=True)
+    model_name = "htdemucs"
+    cmd = [
+        "demucs",
+        "-n",
+        model_name,
+        "--mp3",
+        "--mp3-bitrate",
+        "192",
+        "-o",
+        str(demucs_work),
+        str(source_audio),
+    ]
+    proc = run_cmd_safely(cmd, timeout=900)
+    if proc.returncode != 0:
+        err_tail = (proc.stderr or proc.stdout or "demucs 실행 실패").strip().splitlines()[-1]
+        raise RuntimeError(f"demucs 분리 실패(메모리 부족 또는 오류 가능): {err_tail}")
+
+    sdir = _find_demucs_stem_dir(demucs_work, model_name, source_audio.stem)
+    if not sdir:
+        raise RuntimeError("demucs 분리 결과 폴더를 찾지 못했어요.")
+
+    for stem_name, target_attr in [
+        ("vocals.mp3", "voc"),
+        ("drums.mp3", "drm"),
+        ("bass.mp3", "bas"),
+        ("other.mp3", "oth"),
+    ]:
+        candidate = sdir / stem_name
+        if candidate.exists() and candidate.stat().st_size > 1024:
+            if target_attr == "voc":
+                voc_src = candidate
+            elif target_attr == "drm":
+                drm_src = candidate
+            elif target_attr == "bas":
+                bas_src = candidate
+            elif target_attr == "oth":
+                oth_src = candidate
+
+    if not (voc_src and drm_src and bas_src and oth_src):
+        raise RuntimeError("일부 스템 파일이 제대로 생성되지 않아 분리를 중단했어요.")
+
+    shutil.copyfile(voc_src, vocal_out)
+    shutil.copyfile(drm_src, drums_out)
+    shutil.copyfile(bas_src, bass_out)
+
+    inst_inputs = [drm_src, bas_src, oth_src]
+    if has_ffmpeg():
+        mix_cmd = ["ffmpeg", "-y"]
+        for p in inst_inputs:
+            mix_cmd += ["-i", str(p)]
+        mix_cmd += [
+            "-filter_complex",
+            f"amix=inputs={len(inst_inputs)}:duration=longest:normalize=0",
+            "-acodec",
+            "libmp3lame",
+            "-ab",
+            "192k",
+            str(mr_out),
+        ]
+        run_cmd_safely(mix_cmd, timeout=180)
+    else:
+        shutil.copyfile(oth_src, mr_out)
+
+    encode_to_mp3(oth_src, piano_out, "bandpass=f=700:width_type=h:w=900,volume=1.05")
+    encode_to_mp3(oth_src, guitar_out, "bandpass=f=2200:width_type=h:w=1500,volume=1.05")
+
+    _ensure_valid_mp3(mr_out, oth_src)
+    _ensure_valid_mp3(vocal_out, voc_src)
+    _ensure_valid_mp3(piano_out, oth_src, "bandpass=f=700:width_type=h:w=900,volume=1.0")
+    _ensure_valid_mp3(guitar_out, oth_src, "bandpass=f=2200:width_type=h:w=1500,volume=1.0")
+    _ensure_valid_mp3(bass_out, bas_src, "lowpass=f=260,volume=1.1")
+    _ensure_valid_mp3(drums_out, drm_src, "highpass=f=60,lowpass=f=6500,volume=1.0")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    vocal_out = base_dir / "vocal.mp3"
+    piano_out = base_dir / "piano.mp3"
+    guitar_out = base_dir / "guitar.mp3"
+    bass_out = base_dir / "bass.mp3"
+    drums_out = base_dir / "drums.mp3"
+    mr_out = base_dir / "full.mp3"
+
+    voc_src: Path | None = None
+    drm_src: Path | None = None
+    bas_src: Path | None = None
+    oth_src: Path | None = None
+
     if has_demucs():
         demucs_work = base_dir / "_demucs_out"
         demucs_work.mkdir(parents=True, exist_ok=True)
