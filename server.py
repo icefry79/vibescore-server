@@ -13,7 +13,28 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
+import base64
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+from urllib.parse import quote
 
+import librosa
+import numpy as np
+import requests
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+
+EXTERNAL_SEPARATE_URL = os.getenv("EXTERNAL_SEPARATE_URL", "").strip()
+
+
+def detect_musical_key(audio_path):
 
 def detect_musical_key(audio_path):
     try:
@@ -160,6 +181,49 @@ def _find_demucs_stem_dir(demucs_work: Path, model_name: str, source_stem: str) 
 
 
 def prepare_stems_with_demucs(source_audio: Path, base_dir: Path) -> None:
+    base_dir.mkdir(parents=True, exist_ok=True)
+    if not EXTERNAL_SEPARATE_URL:
+        raise RuntimeError(
+            "외부 분리 서버(EXTERNAL_SEPARATE_URL)가 설정되지 않았어요. "
+            "512MB 서버 메모리 보호를 위해 자체 demucs 실행은 비활성화되어 있어요."
+        )
+
+    endpoint = EXTERNAL_SEPARATE_URL.rstrip("/")
+    if not endpoint.endswith("/separate"):
+        endpoint = f"{endpoint}/separate"
+
+    try:
+        with source_audio.open("rb") as f:
+            resp = requests.post(
+                endpoint,
+                files={"file": (source_audio.name, f, "application/octet-stream")},
+                timeout=300,
+            )
+    except Exception as exc:
+        raise RuntimeError(f"외부 분리 서버 연결에 실패했어요: {exc}") from exc
+
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"외부 분리 서버가 오류를 반환했어요 (상태 코드 {resp.status_code}): {resp.text[:200]}"
+        )
+
+    content_type = (resp.headers.get("Content-Type") or "").lower()
+    if "zip" in content_type or resp.content[:2] == b"PK":
+        import io
+        import zipfile
+
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+            zf.extractall(base_dir)
+    else:
+        raise RuntimeError(
+            "외부 분리 서버 응답 형식이 아직 zip 스템 묶음과 맞지 않아요. "
+            "외부 서버 응답 형식과 맞춰 주세요."
+        )
+
+    for stem_name in ["vocal.mp3", "full.mp3", "piano.mp3", "guitar.mp3", "bass.mp3", "drums.mp3"]:
+        stem_path = base_dir / stem_name
+        if not stem_path.exists() or stem_path.stat().st_size == 0:
+            raise RuntimeError(f"외부 분리 결과에 '{stem_name}' 파일이 없거나 비어 있어요.")
     base_dir.mkdir(parents=True, exist_ok=True)
     vocal_out = base_dir / "vocal.mp3"
     piano_out = base_dir / "piano.mp3"
