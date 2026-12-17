@@ -1,19 +1,4 @@
 import base64
-import re
-import shutil
-import subprocess
-import tempfile
-import uuid
-from pathlib import Path
-from urllib.parse import quote
-
-import librosa
-import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, Response
-from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
-import base64
 import os
 import re
 import shutil
@@ -33,8 +18,6 @@ import uvicorn
 
 EXTERNAL_SEPARATE_URL = os.getenv("EXTERNAL_SEPARATE_URL", "").strip()
 
-
-def detect_musical_key(audio_path):
 
 def detect_musical_key(audio_path):
     try:
@@ -61,6 +44,7 @@ def detect_musical_key(audio_path):
         return best_key
     except Exception:
         return "C"
+
 
 
 app = FastAPI()
