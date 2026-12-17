@@ -3,4 +3,4 @@ uvicorn
 python-multipart
 demucs
 librosa
-yt-dlp
+yt-dlp>=2026.01.01
