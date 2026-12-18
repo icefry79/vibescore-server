@@ -50,8 +50,12 @@ def detect_musical_key(audio_path):
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[
+        "https://roaring-pastelito-dfd212.netlify.app",
+        "https://charming-custard-4278d8.netlify.app",
+    ],
+    allow_origin_regex=r"https://.*\.netlify\.app$",
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
